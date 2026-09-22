@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Tests for block-python-edits.sh hook
+# Tests for block-inline-edits.sh hook
 
 set -uo pipefail
 
-HOOK="$(dirname "$0")/../hooks/block-python-edits.sh"
+HOOK="$(dirname "$0")/../hooks/block-inline-edits.sh"
 PASS=0
 FAIL=0
 
@@ -31,10 +31,10 @@ assert_allow() {
   fi
 }
 
-echo "=== block-python-edits.sh tests ==="
+echo "=== block-inline-edits.sh tests ==="
 echo
+echo "--- Python: should block (real patterns seen in past sessions)"
 
-# Should block — real patterns seen in past sessions
 assert_block "heredoc read/replace/write" \
 "python3 - <<'EOF'
 p='CLAUDE.md'; s=open(p).read()
@@ -83,7 +83,9 @@ assert_block "python -uc flag combo" \
 assert_block "os.replace atomic rename" \
   "python3 -c \"import os; open('a.tmp','w').write('x'); os.replace('a.tmp','a')\""
 
-# Should allow
+echo
+echo "--- Python: should allow"
+
 assert_allow "read-only json parsing" \
   "curl -s https://example.com/api | python3 -c 'import json,sys; [print(e[\"title\"]) for e in json.load(sys.stdin)]'"
 
@@ -120,6 +122,113 @@ assert_allow "unrelated command" \
 
 assert_allow "ipython not matched as python" \
   "ipython -c \"open('a','w').write('x')\""
+
+echo
+echo "--- Perl: should block (real patterns seen in past sessions)"
+
+assert_block "perl -0pi -e (most common)" \
+  "perl -0pi -e 's/foo\\n  bar/baz/' app/models/user.rb"
+
+assert_block "perl -pi -e" \
+  "perl -pi -e 's/old/new/g' config/routes.rb"
+
+assert_block "perl -i -pe" \
+  "perl -i -pe 's/old/new/' file.txt"
+
+assert_block "perl -i.bak with extension" \
+  "perl -i.bak -pe 's/old/new/' file.txt"
+
+assert_block "perl -ni -e (line deletion)" \
+  "perl -ni -e 'print unless /TODO/' notes.md"
+
+assert_block "perl -0777 -pi -e split flags" \
+  "perl -0777 -pi -e 's/a/b/s' file.rb"
+
+assert_block "perl -lpi -e" \
+  "perl -lpi -e 's/a/b/' file"
+
+assert_block "perl -i after the script" \
+  "perl -pe 's/a/b/' -i file.txt"
+
+assert_block "perl -pi chained after cd" \
+  "cd ~/Code/foo && perl -pi -e 's/a/b/' lib/x.rb && bundle exec rspec"
+
+assert_block "perl -i where the regex itself mentions -i" \
+  "perl -pi -e 's/-i //' Makefile"
+
+assert_block "perl -e with 3-arg write open" \
+  "perl -e 'open(my \$fh, \">\", \"out.txt\") or die; print \$fh \"x\"; close \$fh'"
+
+assert_block "perl -e with 2-arg append open" \
+  "perl -e 'open(FH, \">>log.txt\"); print FH \"x\"'"
+
+assert_block "perl -e read-write open" \
+  "perl -e 'open(my \$fh, \"+<\", \"f\"); print \$fh \"x\"'"
+
+assert_block "perl heredoc with write open" \
+"perl - <<'EOF'
+open(my \$fh, '>', 'f.txt') or die;
+print \$fh \"hi\";
+EOF"
+
+assert_block "perl heredoc without dash" \
+"perl <<'EOF'
+open(my \$fh, '>', 'f.txt') or die;
+EOF"
+
+assert_block "Path::Tiny spew" \
+  "perl -MPath::Tiny -e 'path(\"f\")->spew(\"x\")'"
+
+assert_block "Path::Tiny edit_lines" \
+  "perl -MPath::Tiny -e 'path(\"f\")->edit_lines(sub { s/a/b/ })'"
+
+assert_block "perl rename" \
+  "perl -e 'rename(\"a.tmp\",\"a\")'"
+
+assert_block "File::Copy" \
+  "perl -MFile::Copy -e 'copy(\"a\",\"b\")'"
+
+echo
+echo "--- Perl: should allow"
+
+assert_allow "perl as sleep" \
+  "perl -e 'select(undef,undef,undef,0.25)'"
+
+assert_allow "perl -0pe filter to stdout" \
+  "perl -0pe 's/^.*?(\\{)/\$1/s' response.json"
+
+assert_allow "perl -ne filter in a pipeline" \
+  "cat log.txt | perl -ne 'print if /ERROR/'"
+
+assert_allow "perl -pe filter whose regex mentions -i" \
+  "perl -pe 's/-i /-x /' Makefile"
+
+assert_allow "perl -M module with lowercase i in name" \
+  "perl -MList::Util=sum -e 'print sum(1,2,3)'"
+
+assert_allow "perl -MTime::HiRes" \
+  "perl -MTime::HiRes=time -e 'print time'"
+
+assert_allow "perl -e read-only open" \
+  "perl -e 'open(my \$fh, \"<\", \"f\") or die; print while <\$fh>'"
+
+assert_allow "perl -I include path (uppercase)" \
+  "perl -Ilib -e 'use Foo; print Foo->VERSION'"
+
+assert_allow "running a perl script file" \
+  "perl scripts/report.pl --output out.txt"
+
+assert_allow "perl -v" \
+  "perl -v"
+
+assert_allow "perldoc not matched as perl" \
+  "perldoc -i perlre"
+
+assert_allow "perl heredoc read-only" \
+"perl - <<'EOF'
+open(my \$fh, '<', 'f.txt') or die;
+print scalar(() = <\$fh>);
+EOF"
 
 echo
 echo "--- Results: $PASS passed, $FAIL failed ---"

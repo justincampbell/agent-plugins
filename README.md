@@ -34,8 +34,8 @@ Skills for Claude Code, organized as separate plugins.
 
 ```
 /plugin install github-block-comments@justincampbell-agent-plugins
-/plugin install block-python-edits@justincampbell-agent-plugins
+/plugin install block-inline-edits@justincampbell-agent-plugins
 ```
 
 - `github-block-comments` — Block unsolicited GitHub comments/reviews via `gh` CLI or GraphQL
-- `block-python-edits` — Block inline Python (`python -c`, `python - <<EOF`) that writes files; use Read/Edit/Write instead
+- `block-inline-edits` — Block inline Python (`python -c`, `python - <<EOF`) and Perl (`perl -pi -e`, `perl -e` with a write-mode `open`) that write files; use Read/Edit/Write instead

@@ -26,9 +26,9 @@
       "strict": false
     },
     {
-      "name": "block-python-edits",
-      "description": "Block Claude from editing files via inline Python scripts instead of the Read/Edit/Write tools",
-      "source": "./plugins/block-python-edits/",
+      "name": "block-inline-edits",
+      "description": "Block Claude from editing files via inline Python or Perl scripts (python -c, perl -i) instead of the Read/Edit/Write tools",
+      "source": "./plugins/block-inline-edits/",
       "strict": false
     },
     {
