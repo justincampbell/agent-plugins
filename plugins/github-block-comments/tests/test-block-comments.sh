@@ -141,6 +141,37 @@ assert_ask "gh pr comment @greptileai with leading prose" \
 assert_ask "gh api PR comment @greptileai with prose" \
   'gh api repos/org/repo/pulls/123/comments -f body="@greptileai please look at this — I changed X and Y"'
 
+assert_allow "gh pr comment /rubber-stamp with reason" \
+  'gh pr comment 123 --body "/rubber-stamp only file renames, prep for demo"'
+
+assert_allow "gh pr comment /rubber-stamp by URL" \
+  'gh pr comment https://github.com/org/repo/pull/123 --body "/rubber-stamp Admin UI improvements"'
+
+assert_allow "gh pr comment /rubber-stamp with exactly 10 visible chars" \
+  'gh pr comment 123 --body "/rubber-stamp prep demo!!"'
+
+assert_ask "gh pr comment /rubber-stamp with short reason" \
+  'gh pr comment 123 --body "/rubber-stamp lgtm"'
+
+assert_ask "gh pr comment /rubber-stamp padded with spaces" \
+  'gh pr comment 123 --body "/rubber-stamp a b c d e"'
+
+assert_ask "gh pr comment /rubber-stamp with no reason" \
+  'gh pr comment 123 --body "/rubber-stamp"'
+
+assert_ask "gh pr comment /rubber-stamp not at start of body" \
+  'gh pr comment 123 --body "Please /rubber-stamp this small change"'
+
+assert_ask "gh pr comment /rubber-stamp chained with another comment" \
+  'gh pr comment 123 --body "/rubber-stamp only file renames" && gh pr comment 123 --body "spam"'
+
+assert_ask "gh pr comment /rubber-stamp with command substitution" \
+  'gh pr comment 123 --body "/rubber-stamp $(cat /tmp/reason.txt) here"'
+
+assert_ask "gh pr comment /rubber-stamp on a second line" \
+  'gh pr comment 123 --body "/rubber-stamp only file renames"
+gh pr comment 123 --body "spam"'
+
 echo
 echo "--- Results: $PASS passed, $FAIL failed ---"
 [[ $FAIL -eq 0 ]] && exit 0 || exit 1

@@ -10,6 +10,10 @@ ALLOW_PATTERNS=(
   "body=[\"']@greptileai( review| re-review please| ♻️)?[\"']"
 )
 
+# Must match the whole command: one `gh pr comment` whose body opens with /rubber-stamp and a reason
+# of at least 10 non-space characters (the rubber-stamp bot's minimum), with nothing chained or substituted.
+RUBBER_STAMP_PATTERN='^[[:space:]]*gh[[:space:]]+pr[[:space:]]+comment[[:space:]]+[^;&|`$<>()"'$'\n'']*--body[[:space:]]+"/rubber-stamp[[:space:]]+([^[:space:]"`$\][[:space:]]*){10,}"[[:space:]]*$'
+
 PATTERNS=(
   'gh[[:space:]]+(issue|pr)[[:space:]]+comment[[:space:]]'
   'gh[[:space:]]+api[[:space:]].*pulls/.*/comments.*(-f[[:space:]]+body=|--input[[:space:]])'
@@ -42,6 +46,10 @@ for pattern in "${ALLOW_PATTERNS[@]}"; do
     exit 0
   fi
 done
+
+if [[ "$COMMAND" =~ $RUBBER_STAMP_PATTERN ]]; then
+  exit 0
+fi
 
 for i in "${!PATTERNS[@]}"; do
   if echo "$COMMAND" | grep -qE "${PATTERNS[$i]}"; then
