@@ -17,7 +17,8 @@
         "./skills/tmux-fork",
         "./skills/quiesce",
         "./skills/copy",
-        "./skills/markdown"
+        "./skills/markdown",
+        "./skills/alert"
       ]
     },
     {
