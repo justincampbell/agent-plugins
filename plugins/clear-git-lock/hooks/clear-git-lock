@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Idempotently remove a stale .git/index.lock for the given directory
+# (default: $PWD). Handles worktrees correctly — git rev-parse resolves
+# to the worktree's git-dir under <main>/.git/worktrees/<name>/.
+
+set -euo pipefail
+
+dir="${1:-$PWD}"
+
+git_dir=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null) || exit 0
+lock="$git_dir/index.lock"
+
+if [[ -e "$lock" ]]; then
+  rm -f "$lock"
+  echo "Cleared $lock"
+fi

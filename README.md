@@ -20,6 +20,14 @@ Skills for Claude Code, organized as separate plugins.
 - `/justincampbell:tmux-fork` — Fork the current conversation into a new tmux pane or window
 - `/justincampbell:markdown` — Hand off a list to vim for review, then read back your edits
 
+### Clear Git Lock
+
+```
+/plugin install clear-git-lock@justincampbell-agent-plugins
+```
+
+Intercepts `rm` commands targeting `index.lock` and runs `clear-git-lock` automatically instead.
+
 ### Hardware / Embedded
 
 ```

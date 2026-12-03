@@ -34,6 +34,12 @@
       "strict": false
     },
     {
+      "name": "clear-git-lock",
+      "description": "Intercept rm of a git index.lock and run clear-git-lock instead, which handles worktrees",
+      "source": "./plugins/clear-git-lock/",
+      "strict": false
+    },
+    {
       "name": "hardware",
       "description": "Embedded development skills for ESP32, RP2040, and atopile",
       "source": "./plugins/hardware/",
