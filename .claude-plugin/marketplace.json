@@ -12,6 +12,7 @@
       "skills": [
         "./skills/local-review",
         "./skills/open-pull-request",
+        "./skills/ship-pull-request",
         "./skills/issues",
         "./skills/tmux-fork",
         "./skills/quiesce",
