@@ -28,13 +28,13 @@ Skills for Claude Code, organized as separate plugins.
 
 Intercepts `rm` commands targeting `index.lock` and runs `clear-git-lock` automatically instead.
 
-### Pull Request Mode
+### Agent Mode
 
 ```
-/plugin install pr-mode@justincampbell-agent-plugins
+/plugin install agent-mode@justincampbell-agent-plugins
 ```
 
-One lasting setting for how every session handles pull requests. Show it with `/pr-mode`, set it with `/pr-mode <mode>`:
+Modes for agents that are saved per folder and last across sessions. The first one is `pr`, for how sessions handle pull requests:
 
 | Mode | What sessions do | What's left to you |
 |---|---|---|
@@ -43,23 +43,7 @@ One lasting setting for how every session handles pull requests. Show it with `/
 | `draft` | Open a draft and write its description | Approve marking it ready |
 | `auto` | Write the description and mark it ready | Merge |
 
-Each new session is told the current rule, and a hook blocks `gh` commands that break it. The mode is read on every command, so a change applies to running sessions too. It's saved in `${XDG_STATE_HOME:-~/.local/state}/claude/pr-mode`, separately on each machine.
-
-Sessions can run `pr-mode` as a command. To use it in your own shell, link it onto your `PATH`:
-
-```
-ln -s ~/.claude/plugins/marketplaces/justincampbell-agent-plugins/plugins/pr-mode/bin/pr-mode ~/.local/bin/pr-mode
-```
-
-Requires `jq` and `python3`.
-
-### Agent Mode
-
-```
-/plugin install agent-mode@justincampbell-agent-plugins
-```
-
-Modes for agents that are saved per folder and last across sessions. The first one is `pr`, the pull request mode above (`none`, `manual`, `draft`, `auto`; `manual` where nothing is set), with the same session rule and `gh` checks. Install this or `pr-mode`, not both.
+Each new session is told the rule for its folder, and a hook blocks `gh` commands that break it. The mode is read on every command, so a change applies to running sessions too.
 
 ```
 /agent-mode set pr draft            # for your home folder

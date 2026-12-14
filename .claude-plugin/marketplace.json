@@ -40,12 +40,6 @@
       "strict": false
     },
     {
-      "name": "pr-mode",
-      "description": "One lasting switch for how sessions handle pull requests: none, manual, draft, or auto",
-      "source": "./plugins/pr-mode/",
-      "strict": false
-    },
-    {
       "name": "agent-mode",
       "description": "Folder-scoped modes for agents, starting with how sessions handle pull requests (none, manual, draft, auto)",
       "source": "./plugins/agent-mode/",
