@@ -1,0 +1,234 @@
+#!/usr/bin/env bash
+# Folder-scoped modes for agents: one value per key (such as "pr" or "linear") per folder.
+# A lookup uses the most specific saved folder that contains the given folder, and a git
+# worktree counts as its main clone, so it follows the repo's modes.
+#
+#   agent-mode                              list every saved mode
+#   agent-mode get KEY [--dir DIR] [--default VALUE]
+#   agent-mode where KEY [--dir DIR]        the saved folder the value comes from
+#   agent-mode set KEY VALUE [SCOPE]        save a mode
+#   agent-mode unset KEY [SCOPE]            remove a saved mode
+#
+# SCOPE is --home (the default), --org (the folder holding the current repo), --repo (the
+# current repo's main clone) or --dir DIR. Modes are saved in
+# ${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes, one "folder<TAB>key<TAB>value" per line,
+# with the home folder written as "~".
+
+set -euo pipefail
+
+MODES_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/agent-mode/modes"
+
+usage() {
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+die() {
+  echo "agent-mode: $*" >&2
+  exit 64
+}
+
+# Print a folder's absolute, symlink-free path.
+real_dir() {
+  [[ -n "$1" ]] || die "no folder given"
+  (cd "$1" 2> /dev/null && pwd -P) || die "no such folder: $1"
+}
+
+# Print the folder a lookup uses: the folder itself, or for a folder inside a linked
+# worktree, the same place inside the repo's main clone.
+canonical_dir() {
+  local dir top common
+  dir=$(real_dir "$1") || exit 64
+  top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null) || { echo "$dir"; return; }
+  common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || { echo "$dir"; return; }
+  top=$(real_dir "$top")
+  if [[ "$(basename "$common")" == .git ]]; then
+    local main
+    main=$(real_dir "$(dirname "$common")")
+    echo "$main${dir#"$top"}"
+  else
+    echo "$dir"
+  fi
+}
+
+# Print the main clone holding a folder, or fail when it isn't in a repo.
+repo_dir() {
+  local dir common
+  dir=$(real_dir "$1") || exit 64
+  common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) \
+    || die "not inside a git repo: $dir"
+  if [[ "$(basename "$common")" == .git ]]; then
+    real_dir "$(dirname "$common")"
+  else
+    local top
+    top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null) || die "not inside a repo's working folder: $dir"
+    real_dir "$top"
+  fi
+}
+
+home_dir() {
+  real_dir "$HOME"
+}
+
+# Write a folder as saved: "~" for the home folder and below.
+to_saved() {
+  local home
+  home=$(home_dir) || exit 64
+  case "$1" in
+    "$home") echo "~" ;;
+    "$home"/*) echo "~${1#"$home"}" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+# Print "value<TAB>saved folder" for the most specific match, or nothing.
+lookup() {
+  local key="$1" dir
+  dir=$(canonical_dir "$2") || exit 64
+  [[ -f "$MODES_FILE" ]] || return 0
+  local home
+  home=$(home_dir) || exit 64
+  # Values go through ENVIRON: awk -v would read backslashes in paths as escapes.
+  KEY="$key" DIR="$dir" HOME_DIR="$home" awk -F '\t' '
+    $2 == ENVIRON["KEY"] {
+      key = ENVIRON["KEY"]; dir = ENVIRON["DIR"]; home = ENVIRON["HOME_DIR"]
+      folder = $1
+      if (folder == "~" || substr(folder, 1, 2) == "~/") folder = home substr(folder, 2)
+      if ((dir == folder || index(dir, folder "/") == 1 || folder == "/") && length(folder) > best) {
+        best = length(folder)
+        found = $3 "\t" $1
+      }
+    }
+    END { if (found != "") print found }
+  ' "$MODES_FILE"
+}
+
+check_key() {
+  [[ "$1" =~ ^[a-z][a-z0-9-]*$ ]] || die "a key is lowercase letters, digits and dashes: $1"
+}
+
+# Hold a lock while changing the file, so two changes at once don't drop one. macOS has no
+# flock, and mkdir either creates the folder or fails, so it serves as the lock.
+lock() {
+  local tries=0
+  until mkdir "$MODES_FILE.lock" 2> /dev/null; do
+    tries=$((tries + 1))
+    # A lock older than a few seconds was left by a process that died.
+    if [[ $tries -ge 50 ]]; then
+      rmdir "$MODES_FILE.lock" 2> /dev/null || true
+      tries=0
+    fi
+    sleep 0.1
+  done
+  trap 'rmdir "$MODES_FILE.lock" 2> /dev/null || true' EXIT
+}
+
+# Rewrite the file without the line for this folder and key, then append the new line.
+save() {
+  local folder="$1" key="$2" value="${3:-}" temp
+  mkdir -p "$(dirname "$MODES_FILE")"
+  lock
+  touch "$MODES_FILE"
+  temp=$(mktemp "$MODES_FILE.XXXXXX")
+  FOLDER="$folder" KEY="$key" awk -F '\t' '!($1 == ENVIRON["FOLDER"] && $2 == ENVIRON["KEY"])' "$MODES_FILE" > "$temp"
+  [[ -z "$value" ]] || printf '%s\t%s\t%s\n' "$folder" "$key" "$value" >> "$temp"
+  mv -f "$temp" "$MODES_FILE"
+}
+
+# Parse a scope option into a saved folder.
+scope_folder() {
+  case "${1:-}" in
+    --dir) [[ $# -le 2 ]] || die "unexpected argument: $3" ;;
+    *) [[ $# -le 1 ]] || die "unexpected argument: $2" ;;
+  esac
+  case "${1:-}" in
+    "" | --home) to_saved "$(home_dir)" ;;
+    --repo | --org)
+      local repo
+      repo=$(repo_dir "$PWD") || exit 64
+      [[ "$1" == --repo ]] || repo=$(dirname "$repo")
+      to_saved "$repo"
+      ;;
+    --dir)
+      [[ -n "${2:-}" ]] || die "--dir needs a folder"
+      local dir
+      dir=$(canonical_dir "$2") || exit 64
+      to_saved "$dir"
+      ;;
+    *) die "unknown scope: $1 (use --home, --org, --repo or --dir DIR)" ;;
+  esac
+}
+
+cmd_get() {
+  local key="" dir="$PWD" default="" found
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dir) [[ $# -ge 2 ]] || die "--dir needs a folder"; dir="$2"; shift 2 ;;
+      --default) [[ $# -ge 2 ]] || die "--default needs a value"; default="$2"; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) key="$1"; shift ;;
+    esac
+  done
+  [[ -n "$key" ]] || die "get needs a key"
+  check_key "$key"
+  found=$(lookup "$key" "$dir") || exit $?
+  if [[ -n "$found" ]]; then
+    echo "${found%%$'\t'*}"
+  elif [[ -n "$default" ]]; then
+    echo "$default"
+  else
+    echo "$key is not set here" >&2
+    return 1
+  fi
+}
+
+cmd_where() {
+  local key="" dir="$PWD" found
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --dir) [[ $# -ge 2 ]] || die "--dir needs a folder"; dir="$2"; shift 2 ;;
+      -*) die "unknown option: $1" ;;
+      *) key="$1"; shift ;;
+    esac
+  done
+  [[ -n "$key" ]] || die "where needs a key"
+  check_key "$key"
+  found=$(lookup "$key" "$dir") || exit $?
+  [[ -n "$found" ]] || return 1
+  echo "${found#*$'\t'}"
+}
+
+cmd_set() {
+  [[ $# -ge 2 ]] || die "set needs a key and a value"
+  local key="$1" value="$2" folder
+  shift 2
+  check_key "$key"
+  [[ "$value" =~ ^[a-z][a-z0-9-]*$ ]] || die "a value is lowercase letters, digits and dashes: $value"
+  folder=$(scope_folder "$@") || exit 64
+  save "$folder" "$key" "$value"
+  echo "$key is $value in $folder"
+}
+
+cmd_unset() {
+  [[ $# -ge 1 ]] || die "unset needs a key"
+  local key="$1" folder
+  shift
+  check_key "$key"
+  folder=$(scope_folder "$@") || exit 64
+  save "$folder" "$key"
+  echo "$key is no longer set in $folder"
+}
+
+cmd_list() {
+  [[ -s "$MODES_FILE" ]] || { echo "No modes saved."; return; }
+  sort -t $'\t' -k2,2 -k1,1 "$MODES_FILE" | awk -F '\t' '{ printf "%-10s %-10s %s\n", $2, $3, $1 }'
+}
+
+case "${1:-}" in
+  "" | list) cmd_list ;;
+  get) shift; cmd_get "$@" ;;
+  where) shift; cmd_where "$@" ;;
+  set) shift; cmd_set "$@" ;;
+  unset) shift; cmd_unset "$@" ;;
+  -h | --help | help) usage ;;
+  *) usage >&2; exit 64 ;;
+esac

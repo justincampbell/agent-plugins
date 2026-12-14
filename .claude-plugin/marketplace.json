@@ -46,6 +46,12 @@
       "strict": false
     },
     {
+      "name": "agent-mode",
+      "description": "Folder-scoped modes for agents, starting with how sessions handle pull requests (none, manual, draft, auto)",
+      "source": "./plugins/agent-mode/",
+      "strict": false
+    },
+    {
       "name": "hardware",
       "description": "Embedded development skills for ESP32, RP2040, and atopile",
       "source": "./plugins/hardware/",

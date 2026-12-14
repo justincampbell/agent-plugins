@@ -53,6 +53,33 @@ ln -s ~/.claude/plugins/marketplaces/justincampbell-agent-plugins/plugins/pr-mod
 
 Requires `jq` and `python3`.
 
+### Agent Mode
+
+```
+/plugin install agent-mode@justincampbell-agent-plugins
+```
+
+Modes for agents that are saved per folder and last across sessions. The first one is `pr`, the pull request mode above (`none`, `manual`, `draft`, `auto`; `manual` where nothing is set), with the same session rule and `gh` checks. Install this or `pr-mode`, not both.
+
+```
+/agent-mode set pr draft            # for your home folder
+/agent-mode set pr auto --org       # for the folder holding the current repo
+/agent-mode set pr manual --repo    # for the current repo
+/agent-mode get pr                  # the mode here
+/agent-mode where pr                # which folder it comes from
+/agent-mode                         # list every saved mode
+```
+
+The most specific folder wins, and a git worktree follows its main clone. Modes are saved in `${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes`, one line per folder and key. Any key can be saved, so a new mode only needs a hook that checks `agent-mode get <key>`.
+
+Sessions can run `agent-mode` as a command. To use it in your own shell, link it onto your `PATH`:
+
+```
+ln -s ~/.claude/plugins/marketplaces/justincampbell-agent-plugins/plugins/agent-mode/bin/agent-mode ~/.local/bin/agent-mode
+```
+
+Requires `jq` and `python3`.
+
 ### Hardware / Embedded
 
 ```
