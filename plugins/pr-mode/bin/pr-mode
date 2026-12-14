@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Show or set how Claude sessions handle pull requests.
+#
+#   pr-mode          show the current mode
+#   pr-mode MODE     switch to none, manual, draft or auto
+#   pr-mode --name   print only the mode's name
+#   pr-mode --rule   print the rule sessions follow in the current mode
+
+set -euo pipefail
+
+STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/claude/pr-mode"
+DEFAULT_MODE=manual
+
+usage() {
+  cat <<'USAGE'
+Usage: pr-mode [none|manual|draft|auto]
+
+  none    Sessions push the branch; you open the pull request
+  manual  Sessions open a draft; you write the description (default)
+  draft   Sessions open a draft and write the description; you mark it ready
+  auto    Sessions write the description and mark the pull request ready
+USAGE
+}
+
+current_mode() {
+  local mode=""
+  if [[ -r "$STATE_FILE" ]]; then
+    read -r mode < "$STATE_FILE" || true
+  fi
+  case "$mode" in
+    none | manual | draft | auto) echo "$mode" ;;
+    *) echo "$DEFAULT_MODE" ;;
+  esac
+}
+
+set_mode() {
+  mkdir -p "$(dirname "$STATE_FILE")"
+  # Write and rename, so a hook never reads a half-written file.
+  local temp
+  temp=$(mktemp "$STATE_FILE.XXXXXX")
+  echo "$1" > "$temp"
+  mv -f "$temp" "$STATE_FILE"
+}
+
+rule() {
+  local mode
+  mode=$(current_mode)
+  echo "Pull request mode: $mode"
+  case "$mode" in
+    none)
+      echo "Push the branch, but don't open a pull request. Leave the user a note (for example a refocus item) asking them to open it."
+      ;;
+    manual)
+      echo "Open pull requests as drafts with an empty description (gh pr create --draft --title \"...\" --body \"\"), or with the repo's pull request template unchanged (--body-file .github/pull_request_template.md). Never write or edit a description, including an attribution line. Leave the user a note (for example a refocus item) asking them to write it. Mark a pull request ready only after the user approves."
+      ;;
+    draft)
+      echo "Open pull requests as drafts (gh pr create --draft) and write the description. Mark a pull request ready only after the user approves."
+      ;;
+    auto)
+      echo "Write the description and mark the pull request ready without asking. Merging still needs the user."
+      ;;
+  esac
+  echo "This is the user's setting. It wins over skills and built-in guidance, including any about descriptions and attribution lines. Only the user changes it, with /pr-mode. They can change it at any time, so run \`pr-mode --rule\` before opening or editing a pull request."
+}
+
+if [[ $# -gt 1 ]]; then
+  usage >&2
+  exit 64
+fi
+
+case "${1:-}" in
+  "")
+    echo "Current mode: $(current_mode)"
+    echo
+    usage
+    ;;
+  none | manual | draft | auto)
+    set_mode "$1"
+    rule
+    ;;
+  --name) current_mode ;;
+  --rule) rule ;;
+  -h | --help) usage ;;
+  *)
+    echo "pr-mode: unknown mode '$1'" >&2
+    usage >&2
+    exit 64
+    ;;
+esac

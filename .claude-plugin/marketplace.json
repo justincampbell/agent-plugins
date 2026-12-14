@@ -40,6 +40,12 @@
       "strict": false
     },
     {
+      "name": "pr-mode",
+      "description": "One lasting switch for how sessions handle pull requests: none, manual, draft, or auto",
+      "source": "./plugins/pr-mode/",
+      "strict": false
+    },
+    {
       "name": "hardware",
       "description": "Embedded development skills for ESP32, RP2040, and atopile",
       "source": "./plugins/hardware/",

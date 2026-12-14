@@ -23,6 +23,8 @@ git log origin/main..HEAD --oneline
 
 ## Create a draft PR (only if no PR exists for this branch)
 
+If the session has a "Pull request mode" rule (from the `pr-mode` plugin), it wins over the steps below: it decides whether to open the PR at all and who writes the body.
+
 1. **Commit staged changes.** If there are staged changes, commit with a message matching the repo's style. If there are unstaged changes, ask the user what to do before proceeding.
 2. **Rebase on `origin/main`.**
    ```bash
