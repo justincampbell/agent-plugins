@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests for agent-mode and its pull request hooks
+# Tests for agent-mode and its pull request and refocus hooks
 
 set -uo pipefail
 
@@ -271,6 +271,53 @@ assert_modes "rg 'gh pr create' && gh pr view" 0 0 0 0
 assert_modes 'git commit -F - <<EOF
 gh pr create --title x --body "text"
 EOF' 0 0 0 0
+
+echo "=== refocus hook ==="
+
+REFOCUS_HOOK="$PLUGIN/hooks/refocus-mode.sh"
+# A stand-in refocus that records how it was called
+FAKE_BIN="$SCRATCH/fake-bin"
+REFOCUS_LOG="$SCRATCH/refocus.log"
+mkdir -p "$FAKE_BIN"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$REFOCUS_LOG" > "$FAKE_BIN/refocus"
+chmod +x "$FAKE_BIN/refocus"
+
+refocus_hook() {
+  rm -f "$REFOCUS_LOG"
+  jq -n --arg cwd "$1" --arg sid "${2:-sess-1}" '{cwd: $cwd, session_id: $sid}' \
+    | CLAUDE_PLUGIN_ROOT="$PLUGIN" PATH="$FAKE_BIN:$PATH" bash -c "$(jq -r '.hooks.SessionStart[0].hooks[1].command' "$PLUGIN/hooks/hooks.json")" 2>&1
+}
+refocus_calls() { cat "$REFOCUS_LOG" 2> /dev/null; }
+
+"$AGENT_MODE" unset refocus --dir "$HOME" > /dev/null 2>&1
+out=$(refocus_hook "$REPO")
+assert_equal "nothing set: refocus isn't called" "" "$(refocus_calls)"
+assert_equal "nothing set: no message" "" "$out"
+
+"$AGENT_MODE" set refocus off --dir "$ORG" > /dev/null
+out=$(refocus_hook "$REPO/sub" sess-2)
+assert_equal "off for the org: the session is turned off" "mode off --session sess-2" "$(refocus_calls)"
+assert_contains "off: the session is told to ask in chat" "Ask in chat" "$out"
+
+refocus_hook "$WORKTREE" > /dev/null
+assert_equal "a worktree follows its main clone" "mode off --session sess-1" "$(refocus_calls)"
+
+"$AGENT_MODE" set refocus on --dir "$REPO" > /dev/null
+refocus_hook "$REPO" > /dev/null
+assert_equal "on for the repo wins over off for the org" "" "$(refocus_calls)"
+
+refocus_hook "$OTHER/gone/deeper" > /dev/null
+assert_equal "a gone folder uses the nearest one that exists" "mode off --session sess-1" "$(refocus_calls)"
+
+rm -f "$REFOCUS_LOG"
+jq -n --arg cwd "$OTHER" '{cwd: $cwd}' | PATH="$FAKE_BIN:$PATH" bash "$REFOCUS_HOOK" > /dev/null 2>&1
+assert_equal "no session id: refocus isn't called" "" "$(refocus_calls)"
+
+out=$(jq -n --arg cwd "$OTHER" '{cwd: $cwd, session_id: "s"}' | PATH="/usr/bin:/bin" bash "$REFOCUS_HOOK" 2>&1; echo "exit=$?")
+assert_equal "refocus not installed: nothing happens" "exit=0" "$out"
+
+"$AGENT_MODE" unset refocus --dir "$ORG" > /dev/null
+"$AGENT_MODE" unset refocus --dir "$REPO" > /dev/null
 
 echo
 echo "--- Results: $PASS passed, $FAIL failed ---"

@@ -54,6 +54,14 @@ Each new session is told the rule for its folder, and a hook blocks `gh` command
 /agent-mode                         # list every saved mode
 ```
 
+The `refocus` key turns [refocus](https://github.com/justincampbell/refocus) off for a folder, so sessions there ask in chat instead of filing refocus asks:
+
+```
+/agent-mode set refocus off --repo
+```
+
+It applies when a session starts (and again when one resumes), using `refocus mode off --session`. Running sessions keep their setting; `/refocus off` changes one session.
+
 The most specific folder wins, and a git worktree follows its main clone. Modes are saved in `${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes`, one line per folder and key. Any key can be saved, so a new mode only needs a hook that checks `agent-mode get <key>`.
 
 Sessions can run `agent-mode` as a command. To use it in your own shell, link it onto your `PATH`:
