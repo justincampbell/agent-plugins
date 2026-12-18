@@ -1,0 +1,24 @@
+# The logic lives in justincampbell/claude-workflows.
+# This repo has no CI workflow yet; when it gets one, add a workflow_run
+# trigger naming it so Claude fixes failures on its own branches.
+name: Claude
+
+on:
+  issues:
+    types: [opened, labeled]
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+jobs:
+  claude:
+    uses: justincampbell/claude-workflows/.github/workflows/claude.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      id-token: write
+      actions: read
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
