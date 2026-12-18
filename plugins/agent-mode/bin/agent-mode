@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Folder-scoped modes for agents: one value per key (such as "pr" or "linear") per folder.
-# A lookup uses the most specific saved folder that contains the given folder, and a git
-# worktree counts as its main clone, so it follows the repo's modes.
+# A lookup uses the most specific saved folder that contains the given folder. A git
+# worktree can hold its own modes; without one, it follows its main clone and that
+# clone's parents.
 #
 #   agent-mode                              list every saved mode
 #   agent-mode get KEY [--dir DIR] [--default VALUE]
@@ -9,8 +10,9 @@
 #   agent-mode set KEY VALUE [SCOPE]        save a mode
 #   agent-mode unset KEY [SCOPE]            remove a saved mode
 #
-# SCOPE is --home (the default), --org (the folder holding the current repo), --repo (the
-# current repo's main clone) or --dir DIR. Modes are saved in
+# SCOPE is the current folder by default (the worktree itself inside a worktree), or --home,
+# --org (the folder holding the current repo), --repo (the current repo's main clone) or
+# --dir DIR. Modes are saved in
 # ${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes, one "folder<TAB>key<TAB>value" per line,
 # with the home folder written as "~".
 
@@ -19,7 +21,7 @@ set -euo pipefail
 MODES_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/agent-mode/modes"
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -48,6 +50,15 @@ canonical_dir() {
   else
     echo "$dir"
   fi
+}
+
+# Print the top folder of a linked worktree holding a folder, or nothing when it isn't one.
+worktree_top() {
+  local dir top
+  dir=$(real_dir "$1") || exit 64
+  [[ "$(canonical_dir "$dir")" != "$dir" ]] || return 0
+  top=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null) || return 0
+  real_dir "$top"
 }
 
 # Print the main clone holding a folder, or fail when it isn't in a repo.
@@ -82,23 +93,28 @@ to_saved() {
 
 # Print "value<TAB>saved folder" for the most specific match, or nothing.
 lookup() {
-  local key="$1" dir
+  local key="$1" dir top
   dir=$(canonical_dir "$2") || exit 64
+  top=$(worktree_top "$2") || exit 64
   [[ -f "$MODES_FILE" ]] || return 0
   local home
   home=$(home_dir) || exit 64
   # Values go through ENVIRON: awk -v would read backslashes in paths as escapes.
-  KEY="$key" DIR="$dir" HOME_DIR="$home" awk -F '\t' '
+  # Entries at or below a worktree's top are its own and win over the main clone's.
+  KEY="$key" DIR="$dir" HOME_DIR="$home" TOP="$top" REAL="$(real_dir "$2")" awk -F '\t' '
     $2 == ENVIRON["KEY"] {
       key = ENVIRON["KEY"]; dir = ENVIRON["DIR"]; home = ENVIRON["HOME_DIR"]
       folder = $1
       if (folder == "~" || substr(folder, 1, 2) == "~/") folder = home substr(folder, 2)
-      if ((dir == folder || index(dir, folder "/") == 1 || folder == "/") && length(folder) > best) {
+      top = ENVIRON["TOP"]; real = ENVIRON["REAL"]
+      if (top != "" && length(folder) >= length(top) && (real == folder || index(real, folder "/") == 1)) {
+        if (length(folder) > ownbest) { ownbest = length(folder); own = $3 "\t" $1 }
+      } else if ((dir == folder || index(dir, folder "/") == 1 || folder == "/") && length(folder) > best) {
         best = length(folder)
         found = $3 "\t" $1
       }
     }
-    END { if (found != "") print found }
+    END { if (own != "") print own; else if (found != "") print found }
   ' "$MODES_FILE"
 }
 
@@ -141,7 +157,8 @@ scope_folder() {
     *) [[ $# -le 1 ]] || die "unexpected argument: $2" ;;
   esac
   case "${1:-}" in
-    "" | --home) to_saved "$(home_dir)" ;;
+    "") to_saved "$(real_dir "$PWD")" ;;
+    --home) to_saved "$(home_dir)" ;;
     --repo | --org)
       local repo
       repo=$(repo_dir "$PWD") || exit 64
@@ -151,7 +168,7 @@ scope_folder() {
     --dir)
       [[ -n "${2:-}" ]] || die "--dir needs a folder"
       local dir
-      dir=$(canonical_dir "$2") || exit 64
+      dir=$(real_dir "$2") || exit 64
       to_saved "$dir"
       ;;
     *) die "unknown scope: $1 (use --home, --org, --repo or --dir DIR)" ;;
