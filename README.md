@@ -15,6 +15,7 @@ Skills for Claude Code, organized as separate plugins.
 ```
 
 - `/justincampbell:local-review` — Launch a local diff review UI ([difit](https://github.com/yoshiko-pg/difit)) and address review comments
+- `/justincampbell:codex-review` — Get a second-opinion review from the Codex CLI, then verify its findings
 - `/justincampbell:open-pull-request` — Open a pull request with proper git workflow conventions
 - `/justincampbell:issues` — Record ideas/bugs as GitHub issues and start work on them
 - `/justincampbell:tmux-fork` — Fork the current conversation into a new tmux pane or window

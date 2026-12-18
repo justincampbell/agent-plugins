@@ -11,6 +11,7 @@
       "strict": false,
       "skills": [
         "./skills/local-review",
+        "./skills/codex-review",
         "./skills/open-pull-request",
         "./skills/ship-pull-request",
         "./skills/issues",
