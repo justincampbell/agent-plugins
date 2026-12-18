@@ -11,7 +11,6 @@
       "strict": false,
       "skills": [
         "./skills/local-review",
-        "./skills/codex-review",
         "./skills/open-pull-request",
         "./skills/ship-pull-request",
         "./skills/issues",
@@ -20,6 +19,15 @@
         "./skills/copy",
         "./skills/markdown",
         "./skills/alert"
+      ]
+    },
+    {
+      "name": "codex",
+      "description": "Skills that use OpenAI's Codex CLI, starting with a second-opinion code review",
+      "source": "./plugins/codex/",
+      "strict": false,
+      "skills": [
+        "./skills/codex-review"
       ]
     },
     {
