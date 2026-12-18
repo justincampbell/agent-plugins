@@ -56,9 +56,20 @@ echo "=== agent-mode ==="
 get pr --dir "$HOME" > /dev/null
 assert_equal "an unset key fails" 1 "$?"
 assert_equal "--default fills in an unset key" manual "$(get pr --dir "$HOME" --default manual)"
-assert_equal "set prints the scope" "pr is auto in ~" "$(cd "$REPO" && "$AGENT_MODE" set pr auto)"
-assert_equal "--home is the default scope" "~	pr	auto" "$(cat "$MODES_FILE")"
+assert_equal "set prints the scope" "pr is auto in ~" "$(cd "$REPO" && "$AGENT_MODE" set pr auto --home)"
+assert_equal "--home saves the home folder" "~	pr	auto" "$(cat "$MODES_FILE")"
 assert_equal "home applies everywhere below it" auto "$(get pr --dir "$REPO/sub")"
+
+# With no scope, set and unset use the current folder: the top of its repo inside one
+assert_equal "no scope outside a repo is the current folder" "pr is none in ~/Code" "$(cd "$HOME/Code" && "$AGENT_MODE" set pr none)"
+assert_equal "no scope in a repo's subfolder is the repo" "pr is none in ~/Code/org/repo" "$(cd "$REPO/sub" && "$AGENT_MODE" set pr none)"
+assert_equal "--here is the same as no scope" "pr is none in ~/Code/org/repo" "$(cd "$REPO" && "$AGENT_MODE" set pr none --here)"
+assert_equal "home is unchanged" auto "$(get pr --dir "$HOME")"
+assert_equal "unset with no scope says what still applies" \
+  "pr is no longer set in ~/Code/org/repo"$'\n'"pr is still none there, from ~/Code" \
+  "$(cd "$REPO" && "$AGENT_MODE" unset pr)"
+(cd "$HOME/Code" && "$AGENT_MODE" unset pr > /dev/null)
+assert_equal "unset leaves wider folders alone" auto "$(get pr --dir "$REPO")"
 assert_equal "a key only reads its own value" 1 "$(get linear --dir "$REPO" > /dev/null; echo $?)"
 
 # Scopes: the most specific folder wins
@@ -76,6 +87,17 @@ assert_equal "a worktree uses the repo's mode" draft "$(get pr --dir "$WORKTREE"
 assert_equal "where names the main clone for a worktree" "~/Code/org/repo" "$("$AGENT_MODE" where pr --dir "$WORKTREE")"
 (cd "$WORKTREE" && "$AGENT_MODE" set linear none --repo > /dev/null)
 assert_equal "--repo in a worktree saves the main clone" none "$(get linear --dir "$REPO")"
+
+# A worktree can hold its own mode
+assert_equal "no scope in a worktree saves the worktree" "pr is none in ~/Code/org/repo-feature" "$(cd "$WORKTREE" && "$AGENT_MODE" set pr none)"
+assert_equal "the worktree's own mode wins" none "$(get pr --dir "$WORKTREE")"
+assert_equal "where names the worktree" "~/Code/org/repo-feature" "$("$AGENT_MODE" where pr --dir "$WORKTREE")"
+assert_equal "the main clone keeps the repo's mode" draft "$(get pr --dir "$REPO")"
+(cd "$WORKTREE" && "$AGENT_MODE" unset pr > /dev/null)
+assert_equal "unset in a worktree falls back to the repo" draft "$(get pr --dir "$WORKTREE")"
+"$AGENT_MODE" set pr auto --dir "$WORKTREE" > /dev/null
+assert_equal "--dir saves a worktree as given" auto "$(get pr --dir "$WORKTREE")"
+"$AGENT_MODE" unset pr --dir "$WORKTREE" > /dev/null
 
 # Changing and removing
 (cd "$REPO" && "$AGENT_MODE" set pr none --repo > /dev/null)
@@ -106,16 +128,16 @@ assert_equal "an extra argument fails" 64 "$?"
 assert_contains "an unset key says so" "linear is not set here" "$("$AGENT_MODE" get linear --dir "$OTHER" 2>&1)"
 
 # Two changes at once both land
-for n in 1 2 3 4 5 6 7 8 9 10 11 12; do "$AGENT_MODE" set "k$n" v > /dev/null & done
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do "$AGENT_MODE" set "k$n" v --home > /dev/null & done
 wait
 assert_equal "parallel sets keep every key" 12 "$(grep -c $'^~\tk[0-9]*\tv$' "$MODES_FILE")"
 assert_equal "no lock is left behind" no "$([[ -e "$MODES_FILE.lock" ]] && echo yes || echo no)"
-for n in 1 2 3 4 5 6 7 8 9 10 11 12; do "$AGENT_MODE" unset "k$n" > /dev/null; done
+for n in 1 2 3 4 5 6 7 8 9 10 11 12; do "$AGENT_MODE" unset "k$n" --home > /dev/null; done
 
 # A home folder with characters awk would treat specially
 ODD="$SCRATCH/a&b\\c"
 mkdir -p "$ODD/proj"
-assert_equal "a home path with & and \\ still matches" draft "$(HOME="$ODD" XDG_CONFIG_HOME="$SCRATCH/odd-config" bash -c '"$0" set pr draft > /dev/null && "$0" get pr --dir "$HOME/proj"' "$AGENT_MODE")"
+assert_equal "a home path with & and \\ still matches" draft "$(HOME="$ODD" XDG_CONFIG_HOME="$SCRATCH/odd-config" bash -c '"$0" set pr draft --home > /dev/null && "$0" get pr --dir "$HOME/proj"' "$AGENT_MODE")"
 
 echo
 echo "=== pull request hooks ==="
@@ -129,7 +151,7 @@ assert_modes() {
   local command="$1" actual="" mode
   shift
   for mode in none manual draft auto; do
-    "$AGENT_MODE" set pr "$mode" > /dev/null
+    "$AGENT_MODE" set pr "$mode" --home > /dev/null
     run_hook "$command" > /dev/null 2>&1
     actual="$actual $?"
   done
@@ -137,10 +159,14 @@ assert_modes() {
 }
 
 # Per folder: the hook reads the mode for the session's folder
-"$AGENT_MODE" set pr auto > /dev/null
+"$AGENT_MODE" set pr auto --home > /dev/null
 (cd "$REPO" && "$AGENT_MODE" set pr manual --repo > /dev/null)
 in_repo=$(jq -n --arg cwd "$WORKTREE" '{cwd: $cwd, tool_input: {command: "gh pr create -d -t x -b text"}}' | bash "$PR_HOOK" check > /dev/null 2>&1; echo $?)
 assert_equal "a worktree session gets the repo's mode" 2 "$in_repo"
+(cd "$WORKTREE" && "$AGENT_MODE" set pr draft > /dev/null)
+in_worktree=$(jq -n --arg cwd "$WORKTREE" '{cwd: $cwd, tool_input: {command: "gh pr create -d -t x -b text"}}' | bash "$PR_HOOK" check > /dev/null 2>&1; echo $?)
+assert_equal "a worktree session gets the worktree's own mode" 0 "$in_worktree"
+(cd "$WORKTREE" && "$AGENT_MODE" unset pr > /dev/null)
 at_home=$(jq -n --arg cwd "$HOME" '{cwd: $cwd, tool_input: {command: "gh pr create -d -t x -b text"}}' | bash "$PR_HOOK" check > /dev/null 2>&1; echo $?)
 assert_equal "a home session gets the home mode" 0 "$at_home"
 rule=$(jq -n --arg cwd "$REPO" '{cwd: $cwd}' | CLAUDE_PLUGIN_ROOT="$PLUGIN" bash -c "$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$PLUGIN/hooks/hooks.json")")
@@ -150,9 +176,9 @@ message=$(jq -n --arg cwd "$REPO" '{cwd: $cwd, tool_input: {command: "gh pr crea
 assert_contains "a block says why" "writes the pull request description" "$message"
 assert_contains "a block restates the rule" "Pull request mode: manual" "$message"
 (cd "$REPO" && "$AGENT_MODE" unset pr --repo > /dev/null)
-"$AGENT_MODE" unset pr > /dev/null
+"$AGENT_MODE" unset pr --home > /dev/null
 assert_contains "no mode means manual" "Pull request mode: manual" "$(bash "$PR_HOOK" rule "$HOME")"
-"$AGENT_MODE" set pr bogus > /dev/null
+"$AGENT_MODE" set pr bogus --home > /dev/null
 assert_contains "an unknown mode means manual" "Pull request mode: manual" "$(bash "$PR_HOOK" rule "$HOME")"
 
 # A session whose folder is gone uses the nearest folder that still exists

@@ -54,9 +54,10 @@ Modes for agents that are saved per folder and last across sessions. The first o
 Each new session is told the rule for its folder, and a hook blocks `gh` commands that break it. The mode is read on every command, so a change applies to running sessions too.
 
 ```
-/agent-mode set pr draft            # for your home folder
+/agent-mode set pr draft            # for this folder: in a repo, its top; in a worktree, just that worktree
+/agent-mode set pr manual --repo    # for the current repo and all its worktrees
 /agent-mode set pr auto --org       # for the folder holding the current repo
-/agent-mode set pr manual --repo    # for the current repo
+/agent-mode set pr none --home      # for your home folder and everything below it
 /agent-mode get pr                  # the mode here
 /agent-mode where pr                # which folder it comes from
 /agent-mode                         # list every saved mode
@@ -70,7 +71,7 @@ The `refocus` key turns [refocus](https://github.com/justincampbell/refocus) off
 
 It applies when a session starts (and again when one resumes), using `refocus mode off --session`. Running sessions keep their setting; `/refocus off` changes one session.
 
-The most specific folder wins, and a git worktree follows its main clone. Modes are saved in `${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes`, one line per folder and key. Any key can be saved, so a new mode only needs a hook that checks `agent-mode get <key>`.
+The most specific folder wins. A git worktree uses its own mode when it has one, and otherwise follows its main clone. Modes are saved in `${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes`, one line per folder and key. Any key can be saved, so a new mode only needs a hook that checks `agent-mode get <key>`.
 
 Sessions can run `agent-mode` as a command. To use it in your own shell, link it onto your `PATH`:
 

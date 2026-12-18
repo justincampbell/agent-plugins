@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Folder-scoped modes for agents: one value per key (such as "pr" or "linear") per folder.
-# A lookup uses the most specific saved folder that contains the given folder, and a git
-# worktree counts as its main clone, so it follows the repo's modes.
+# A lookup uses the most specific saved folder that contains the given folder. In a git
+# worktree it checks the worktree's own folders first, then the repo's main clone and the
+# folders above it, so a worktree follows the repo's modes unless it has its own.
 #
 #   agent-mode                              list every saved mode
 #   agent-mode get KEY [--dir DIR] [--default VALUE]
@@ -9,8 +10,9 @@
 #   agent-mode set KEY VALUE [SCOPE]        save a mode
 #   agent-mode unset KEY [SCOPE]            remove a saved mode
 #
-# SCOPE is --home (the default), --org (the folder holding the current repo), --repo (the
-# current repo's main clone) or --dir DIR. Modes are saved in
+# SCOPE is --here (the default: the current folder, or inside git the top of its working
+# folder, so a worktree itself), --repo (the current repo's main clone), --org (the folder
+# holding it), --home or --dir DIR. Modes are saved in
 # ${XDG_CONFIG_HOME:-~/.config}/agent-mode/modes, one "folder<TAB>key<TAB>value" per line,
 # with the home folder written as "~".
 
@@ -19,7 +21,7 @@ set -euo pipefail
 MODES_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/agent-mode/modes"
 
 usage() {
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -48,6 +50,17 @@ canonical_dir() {
   else
     echo "$dir"
   fi
+}
+
+# Print the top of a folder's linked worktree, or nothing when it isn't in one.
+worktree_top() {
+  local top common main
+  top=$(git -C "$1" rev-parse --show-toplevel 2> /dev/null) || return 0
+  common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2> /dev/null) || return 0
+  [[ "$(basename "$common")" == .git ]] || return 0
+  top=$(real_dir "$top") || exit 64
+  main=$(real_dir "$(dirname "$common")") || exit 64
+  if [[ "$top" != "$main" ]]; then echo "$top"; fi
 }
 
 # Print the main clone holding a folder, or fail when it isn't in a repo.
@@ -80,26 +93,40 @@ to_saved() {
   esac
 }
 
-# Print "value<TAB>saved folder" for the most specific match, or nothing.
-lookup() {
-  local key="$1" dir
-  dir=$(canonical_dir "$2") || exit 64
-  [[ -f "$MODES_FILE" ]] || return 0
-  local home
+# Print "value<TAB>saved folder" for the most specific saved folder holding DIR, or nothing.
+# With WITHIN, only folders at or below WITHIN count.
+match() {
+  local key="$1" dir="$2" within="$3" home
   home=$(home_dir) || exit 64
   # Values go through ENVIRON: awk -v would read backslashes in paths as escapes.
-  KEY="$key" DIR="$dir" HOME_DIR="$home" awk -F '\t' '
+  KEY="$key" DIR="$dir" WITHIN="$within" HOME_DIR="$home" awk -F '\t' '
+    function holds(outer, inner) { return inner == outer || index(inner, outer "/") == 1 || outer == "/" }
     $2 == ENVIRON["KEY"] {
-      key = ENVIRON["KEY"]; dir = ENVIRON["DIR"]; home = ENVIRON["HOME_DIR"]
+      dir = ENVIRON["DIR"]; within = ENVIRON["WITHIN"]; home = ENVIRON["HOME_DIR"]
       folder = $1
       if (folder == "~" || substr(folder, 1, 2) == "~/") folder = home substr(folder, 2)
-      if ((dir == folder || index(dir, folder "/") == 1 || folder == "/") && length(folder) > best) {
+      if (holds(folder, dir) && (within == "" || holds(within, folder)) && length(folder) > best) {
         best = length(folder)
         found = $3 "\t" $1
       }
     }
     END { if (found != "") print found }
   ' "$MODES_FILE"
+}
+
+# Print "value<TAB>saved folder" for a folder's mode, or nothing. In a linked worktree the
+# worktree's own folders win; otherwise the worktree counts as its main clone.
+lookup() {
+  local key="$1" dir top found
+  dir=$(real_dir "$2") || exit 64
+  [[ -f "$MODES_FILE" ]] || return 0
+  top=$(worktree_top "$dir") || exit 64
+  if [[ -n "$top" ]]; then
+    found=$(match "$key" "$dir" "$top") || exit 64
+    if [[ -n "$found" ]]; then echo "$found"; return; fi
+  fi
+  dir=$(canonical_dir "$dir") || exit 64
+  match "$key" "$dir" ""
 }
 
 check_key() {
@@ -141,7 +168,15 @@ scope_folder() {
     *) [[ $# -le 1 ]] || die "unexpected argument: $2" ;;
   esac
   case "${1:-}" in
-    "" | --home) to_saved "$(home_dir)" ;;
+    "" | --here)
+      local here top
+      here=$(real_dir "$PWD") || exit 64
+      if top=$(git -C "$here" rev-parse --show-toplevel 2> /dev/null); then
+        here=$(real_dir "$top") || exit 64
+      fi
+      to_saved "$here"
+      ;;
+    --home) to_saved "$(home_dir)" ;;
     --repo | --org)
       local repo
       repo=$(repo_dir "$PWD") || exit 64
@@ -151,10 +186,10 @@ scope_folder() {
     --dir)
       [[ -n "${2:-}" ]] || die "--dir needs a folder"
       local dir
-      dir=$(canonical_dir "$2") || exit 64
+      dir=$(real_dir "$2") || exit 64
       to_saved "$dir"
       ;;
-    *) die "unknown scope: $1 (use --home, --org, --repo or --dir DIR)" ;;
+    *) die "unknown scope: $1 (use --here, --repo, --org, --home or --dir DIR)" ;;
   esac
 }
 
@@ -216,6 +251,11 @@ cmd_unset() {
   folder=$(scope_folder "$@") || exit 64
   save "$folder" "$key"
   echo "$key is no longer set in $folder"
+  # Say when a wider folder's mode still applies, so the unset isn't mistaken for "no mode".
+  local dir="$folder" found
+  [[ "$dir" != "~" && "$dir" != "~/"* ]] || dir="$(home_dir)${dir#\~}"
+  found=$(lookup "$key" "$dir") || exit 64
+  [[ -z "$found" ]] || echo "$key is still ${found%%$'\t'*} there, from ${found#*$'\t'}"
 }
 
 cmd_list() {
